@@ -95,6 +95,7 @@ function pop(title,html,cls=''){
  if(!modal.open)modal.showModal()
  modal.scrollTop=0
 }
+modal.addEventListener('close',()=>{if(!modal.open)modal.replaceChildren()})
 modal.addEventListener('click',e=>{
  if(e.target!==modal)return
  const b=modal.getBoundingClientRect()
@@ -107,33 +108,103 @@ function picture(art,cls=''){
     <img src="./assets/art/${art}.webp" data-art="${art}" style="--pos:${gallery[art][5]}" alt="${artist}《${cn}》">
     <span>${icon('full',17)}</span>
    </button>
-   <figcaption><button data-do="art:${art}"><i lang="en">${title}</i><span>${artist}, &nbsp;${year}</span></button></figcaption>
+   <figcaption><button data-do="art:${art}"><i lang="en" title="${h(title)}">${h(title)}</i><span>${h(artist)}, &nbsp;${h(year)}</span></button></figcaption>
  </figure>`
 }
 function artDetail(art){
  const [cn,title,artist,year,why,,url]=gallery[art]
- pop(`《${cn}》`,`<img id="original" alt="${title}" src="./assets/art/${art}.webp">
- <div class="row artline"><span><i>${title}</i> · ${artist}, ${year}</span>${button('toggleArt','查看原色')}</div>
- <p>${why}</p><a class="link" href="${url}" target="_blank" rel="noreferrer">${url.includes('nga.gov')?'美国国家美术馆':'维基共享资源'} · 公有领域 ${icon('out',15)}</a>`,'art-detail')
+ const q=lessons.find(l=>l.art===art)
+ pop(`《${h(cn)}》`,`<img id="original" alt="${h(title)}" src="./assets/art/${art}.webp">
+ <div class="row artline"><span><i>${h(title)}</i> · ${h(artist)}, ${h(year)}</span>${button('toggleArt','查看原色')}</div>
+ <p>${h(why)}</p>
+ <div class="row art-links"><a class="link secondary" href="${h(url)}" target="_blank" rel="noreferrer">${url.includes('nga.gov')?'美国国家美术馆':'维基共享资源'} · 公有领域 ${icon('out',15)}</a>
+ ${current===q?`<a class="link" href="#/art">画作索引 ${icon('right',16)}</a>`:`<a class="link" href="${routeFor(q)}">仿写 · ${h(q.title)} ${icon('right',16)}</a>`}</div>`,'art-detail')
 }
 const allWords=()=>[...data.custom,...vocabulary]
 const word=id=>allWords().find(w=>w.id===id)
 const saved=id=>data.saved.includes(id)
 const latest=id=>data.attempts.find(a=>a.id===id)
-const lessonWord=q=>'w'+q.id.slice(1)
+const lessonWord=q=>q.wordId
 const imageOf=q=>q.art||topicArt[q.category]
 const routeFor=q=>q.type==='imitate'?'#/imitate/'+q.id:'#/practice/'+q.type+'/'+q.id
 const currentIndex=q=>collections[q.type].indexOf(q)
-const sameTopic=q=>collections[q.type].filter(item=>item.category===q.category)
-const grouped=()=>location.hash.endsWith('/topic')
+const grouped=()=>location.hash.split('?')[0].endsWith('/topic')
+function activeBank(q){
+ const params=new URLSearchParams(location.hash.split('?')[1])
+ return {topic:q&&grouped()?q.category:(params.get('group')||'全部'),find:(params.get('find')||'').slice(0,80),fresh:params.get('new')==='1'}
+}
+function bankSuffix(filters,listing=false){
+ const params=new URLSearchParams()
+ if(listing&&filters.topic!=='全部')params.set('group',filters.topic)
+ if(filters.find)params.set('find',filters.find)
+ if(filters.fresh)params.set('new','1')
+ return (!listing&&filters.topic!=='全部'?'/topic':'')+(params.size?'?'+params:'')
+}
+const normalize=s=>s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[’‘]/g,"'").trim()
+const bankText=new Map()
+function fits(q,f){
+ if(f.topic!=='全部'&&q.category!==f.topic||f.fresh&&latest(q.id))return false
+ if(!f.find)return true
+ const query=normalize(f.find)
+ if(/^[ised]?\d+$/.test(query))return q.id===query||Number(query)===Number(q.id.slice(1))
+ if(!bankText.has(q)){
+  const fields=[q.category,q.title,q.context,q.model,q.translation,q.term,q.meaning,q.prompt,q.subject,q.to,q.tip,q.parts?.join(' '),q.posts?.flat().join(' '),q.points?.join(' '),artistNames[gallery[imageOf(q)][2]],...gallery[imageOf(q)].slice(0,3)]
+  bankText.set(q,normalize(fields.join(' ')))
+ }
+ return query.split(/\s+/).every(token=>bankText.get(q).includes(token))
+}
 function sequence(q){
- const group=sameTopic(q)
- return grouped()&&group.length>1?group:collections[q.type]
+ const filters=activeBank(q)
+ return collections[q.type].filter(item=>item===q||fits(item,filters))
 }
 function siblingLink(q,offset) {
  const items=sequence(q)
  const peer=items[(items.indexOf(q)+offset+items.length)%items.length]
- return routeFor(peer)+(items===collections[q.type]?'':'/topic')
+ return routeFor(peer)+bankSuffix(activeBank(q))
+}
+function nextAction(q){
+ return sequence(q).length>1?`<a class="primary" href="${h(siblingLink(q,1))}">下一题 ${icon('right')}</a>`:button('catalog','返回目录 '+icon('list',16),'primary')
+}
+function bankControls(count){
+ return `<div class="bank-tools">
+   <label class="search">${icon('search',17)}<input type="search" id="bank-query" maxlength="80" placeholder="搜索题号、中英文关键词" aria-label="搜索题号或中英文关键词"></label>
+   <label class="fresh"><input type="checkbox" id="bank-fresh"> 只看未练</label>
+   <span class="meta" id="bank-count" role="status">${count} 题</span>
+   ${button('random','随机一题 '+icon('out',15),'link','id="random"')}
+ </div>
+ <div class="empty" id="bank-empty" hidden><p>没有符合条件的题目。</p>${button('bankReset','查看全部题目 '+icon('right',16))}</div>`
+}
+function initBank(list,q){
+ const filters=activeBank(q)
+ $('#bank-query').value=filters.find
+ $('#bank-fresh').checked=filters.fresh
+ updateBank(list.some(item=>item.category===filters.topic)?filters.topic:'全部')
+}
+function updateBank(topic,reset=false){
+ const selector=$('#cat-filters')?'#cat-filters':'#practice-tabs'
+ const group=topic||$(selector+' .tab[aria-pressed=true]').textContent
+ filterButtons(selector,group)
+ if(reset){$('#bank-query').value='';$('#bank-fresh').checked=false}
+ const filters={topic:group,find:$('#bank-query').value.trim(),fresh:$('#bank-fresh').checked}
+ const suffix=bankSuffix(filters)
+ let count=0
+ for(const item of $$('[data-task]')){
+   const q=byId[item.dataset.task]
+   item.hidden=!fits(q,filters)
+   if(!item.hidden){
+    count++
+    item.setAttribute('href',routeFor(q)+suffix)
+   }
+ }
+ $('#bank-empty').hidden=!!count
+ $('#random').disabled=!count
+ $('#bank-count').textContent=count+' 题'
+ if($('.directory'))$('.directory').scrollTop=0
+}
+function chooseRandom(){
+ const results=$$('[data-task]:not([hidden])')
+ const pool=results.length>1&&current?results.filter(el=>el.dataset.task!==current.id):results
+ pool[Math.floor(Math.random()*pool.length)]?.click()
 }
 function saveButton(id,mini=false) {
  return button('save:'+id,icon('book',18)+(mini?'':`<span>${saved(id)?'已收藏':'收藏表达'}</span>`),mini?'icon-button save small-save':'link save',`aria-label="${saved(id)?'取消收藏':'收藏表达'} ${h(word(id).term)}" aria-pressed="${saved(id)}" title="${saved(id)?'取消收藏':'收藏到词汇本'}"`)
@@ -154,14 +225,14 @@ function marked(text,term,mode='word'){
  return h(text.slice(0,i))+focus+h(text.slice(i+term.length))
 }
 function pageline(q) {
- const n=sequence(q).indexOf(q)
+ const items=sequence(q),n=items.indexOf(q)
  return `<div class="row pager">
-   <div class="flex"><span class="fraction">${pad(n+1)} <span>/ ${pad(sequence(q).length)}</span></span>
+   <div class="flex"><span class="fraction">${pad(n+1)} <span>/ ${pad(items.length)}</span></span>
     <h1>${q.category}</h1>${latest(q)?`<span class="done" title="已练习">${icon('check',15)}</span>`:''}</div>
    <div class="flex controls">
-    ${button('catalog',icon('list',17)+'<span>题目目录</span>','link','aria-label="题目目录"')}
-    <a class="icon-button" title="上一题" aria-label="上一题" href="${siblingLink(q,-1)}">${icon('back',19)}</a>
-    <a class="icon-button" title="下一题" aria-label="下一题" href="${siblingLink(q,1)}">${icon('next',19)}</a>
+    ${button('catalog',icon('list',17)+'<span><span class="full-label">题目</span>目录</span>','link','aria-label="题目目录"')}
+    ${items.length>1?`<a class="icon-button" title="上一题" aria-label="上一题" href="${h(siblingLink(q,-1))}">${icon('back',19)}</a>
+    <a class="icon-button" title="下一题" aria-label="下一题" href="${h(siblingLink(q,1))}">${icon('next',19)}</a>`:''}
    </div>
  </div>`
 }
@@ -170,11 +241,16 @@ function openCatalog(q) {
  const cats=[...new Set(all.map(x=>x.category))]
  const selected=grouped()?q.category:'全部'
  pop(names[q.type]+'目录',`<div class="filters" id="cat-filters">${['全部',...cats].map(c=>button('catalogFilter:'+c,c,'tab',`aria-pressed="${c===selected}"`)).join('')}</div>
- <p class="meta catalog-tip">按专题筛选后，可连续练习同一专题内的题目。</p><div class="directory">${all.map(entry=>`<a class="directory-item row" data-category="${entry.category}" href="${routeFor(entry)}" ${entry===q?'aria-current="true"':''}>
-   <img class="catalog-art" loading="lazy" alt="" src="./assets/art/${imageOf(entry)}.webp"><span class="number">${pad(currentIndex(entry)+1)}</span><strong>${entry.title}</strong><span class="faint">${entry.category}</span>
+ ${bankControls(all.length)}<div class="directory" role="region" aria-label="题目列表" tabindex="0">${all.map(entry=>`<a class="directory-item row" data-task="${entry.id}" data-category="${entry.category}" href="${routeFor(entry)}" ${entry===q?'aria-current="true"':''}>
+   <img class="catalog-art" loading="lazy" alt="" style="object-position:${gallery[imageOf(entry)][5]}" src="./assets/thumb/${imageOf(entry)}.webp"><span class="number">${pad(currentIndex(entry)+1)}</span><strong>${entry.title}</strong><span class="faint">${entry.category}</span>
    ${latest(entry.id)?icon('check',16):data.drafts[entry.id]?icon('pen',16):icon('next',16)}
  </a>`).join('')}</div>`,'catalog')
- filterButtons('#cat-filters','.directory-item',selected)
+ initBank(all,q)
+ const here=$('.directory-item[aria-current]:not([hidden])')
+ if(here){
+   const list=$('.directory')
+   list.scrollTop=here.offsetTop-list.offsetTop-list.clientHeight/2+here.offsetHeight/2
+ }
 }
 let current=null
 function imitation(q) {
@@ -183,7 +259,7 @@ function imitation(q) {
   <article class="lesson">
    ${pageline(q)}
    <div class="model">
-    <p class="quotation" lang="en">${marked(q.model,q.term,lessonWord(q))}</p>
+    <p class="quotation${q.model.length>102?' longer':''}" lang="en">${marked(q.model,q.term,lessonWord(q))}</p>
     <p class="translation">${h(q.translation)}</p>
     <div class="flex tools">
      ${button('hint','句型拆解'+icon('down',15),'link','aria-expanded="false" aria-controls="hint"')}
@@ -263,15 +339,16 @@ function compare(){
  area.innerHTML=`<div class="row"><h2>${q.type==='imitate'?'句型对照':'要点自查'}</h2>${button('fold-feedback','收起'+icon('down',14))}</div>
  ${html}
  ${notes.map(n=>`<p class="note">${h(n)}</p>`).join('')}
- <h3>参考写法</h3><p class="prose reference" lang="en">${h(q.sample)}</p>
+ <h3>参考写法</h3><p class="prose reference" lang="en">${q.bonusId?marked(q.sample,word(q.bonusId).term,q.bonusId):h(q.sample)}</p>
+ ${q.bonusId?`<div class="row bonus"><button class="link" data-do="word:${q.bonusId}">${h(word(q.bonusId).term)}　·　${h(word(q.bonusId).meaning)}</button>${saveButton(q.bonusId,true)}</div>`:''}
  <p class="meta" id="feedback-status" role="status">仅供对照和自查，不计分。${stored?'作答已存至学习记录。':''}</p>
- <div class="row actions">${button('revise',icon('pen',16)+'继续修改')}<a class="primary" href="${siblingLink(q,1)}">下一题 ${icon('right')}</a></div>`
+ <div class="row actions">${button('revise',icon('pen',16)+'继续修改')}${nextAction(q)}</div>`
  area.hidden=false
  area.scrollIntoView({block:'nearest',behavior:motion()})
 }
 function motion(){return matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'}
 function pictureLink(q){
- return `<a class="return link" href="#/practice/${q.type}">${icon('left',16)} ${names[q.type]}</a>`
+ return `<a class="return link" href="#/practice/${q.type}${h(bankSuffix(activeBank(q),true))}">${icon('left',16)} ${names[q.type]}</a>`
 }
 function practice(type){
  const info={
@@ -295,12 +372,13 @@ function practice(type){
    }).join('')}</div></section>`
  }
  const list=collections[type]
- const groups=type==='sentence'?grammarSets.map(g=>g[0]):[...new Set(list.map(q=>q.category))]
+ const groups=[...new Set(list.map(q=>q.category))]
  return `<section class="page"><a class="link return" href="#/practice">${icon('left',16)} 专题训练</a>
    <div class="page-title"><h1>${names[type]}</h1><span>${info[type][0]}</span></div>
    <div class="filters" id="practice-tabs">${['全部',...groups].map((c,i)=>button('practiceFilter:'+c,c,'tab',`aria-pressed="${i===0}"`)).join('')}</div>
-   <div class="topic-list">${list.map((q,i)=>`<a class="topic-row" data-category="${q.category}" href="${routeFor(q)}">
-    <img loading="lazy" src="./assets/art/${imageOf(q)}.webp" alt="">
+   ${bankControls(list.length)}
+   <div class="topic-list">${list.map((q,i)=>`<a class="topic-row" data-task="${q.id}" data-category="${q.category}" href="${routeFor(q)}">
+    <img loading="lazy" style="object-position:${gallery[imageOf(q)][5]}" src="./assets/thumb/${imageOf(q)}.webp" alt="">
     <span class="number">${pad(i+1)}</span>
     <span class="row-title"><strong>${h(q.title)}</strong><small>${q.category}${q.minutes?'　·　'+q.minutes+' 分钟':''}</small></span>
     <span class="status">${status(q)}</span>${icon('right',19)}</a>`).join('')}</div></section>`
@@ -419,7 +497,7 @@ function checkBlocks(){
  const area=$('#feedback')
  area.innerHTML=`<h2>${right?'顺序正确':'和参考语序不同'}</h2>
  <p class="prose reference">${h(assembled(q,q.parts.map((_,i)=>i)))}</p><p>${q.tip}</p>
- <div class="row actions">${button('restart','再试一次')}<a class="primary" href="${siblingLink(q,1)}">下一题 ${icon('right')}</a></div>`
+ <div class="row actions">${button('restart','再试一次')}${nextAction(q)}</div>`
  area.hidden=false
  area.scrollIntoView({behavior:motion(),block:'nearest'})
 }
@@ -627,17 +705,56 @@ function mergeData(){
  render()
  toast(ok?'备份已合并':'已合并到当前页面，请导出备份')
 }
+function artworkSearchKey(q){
+ const [cn,title,artist]=gallery[q.art]
+ return normalize([cn,title,artist,artistNames[artist],q.title,q.category].join(' '))
+}
+function artGrid(tiles,details=false){
+ return `<div class="gallery">${tiles.map(q=>{
+   const [cn,,artist,,,pos]=gallery[q.art]
+   return `<div class="art-tile" data-painting="${q.id}">
+    <button data-do="art:${q.art}">
+     <img src="./assets/thumb/${q.art}.webp" alt="" style="object-position:${pos}" loading="lazy">
+     <span>${h(cn)}</span>
+     ${details?`<small>${h(artistNames[artist])}</small>`:''}
+    </button>
+    ${details?`<a href="${routeFor(q)}" class="link">${pad(currentIndex(q)+1)}　${q.category} ${icon('out',14)}</a>`:''}
+   </div>`
+ }).join('')}</div>`
+}
+function artIndex(){
+ return `<section class="page art-index">
+   <div class="page-title"><h1>画作索引</h1><span>Folio.</span></div>
+   <div class="row art-tools"><label class="search">${icon('search',17)}<input type="search" id="art-query" placeholder="搜索画名、画家或专题" aria-label="搜索画名、画家或专题" maxlength="80"></label>
+     <span id="art-count" class="meta" role="status">${lessons.length} 幅</span></div>
+   <div class="empty" id="art-empty" hidden><p>没有找到匹配的画作。</p>${button('clearArt','查看全部画作 '+icon('right',16))}</div>
+   ${artGrid(lessons,true)}
+ </section>`
+}
+function filterArt(){
+ const tokens=normalize($('#art-query').value).split(/\s+/)
+ let count=0
+ for(const tile of $$('[data-painting]')){
+   const q=byId[tile.dataset.painting]
+   const key=artworkSearchKey(q)
+   tile.hidden=!tokens.every(s=>key.includes(s))
+   if(!tile.hidden)count++
+ }
+ $('#art-count').textContent=count+' 幅'
+ $('#art-empty').hidden=!!count
+}
 function guide(){
  return `<section class="page guide"><div class="page-title"><h1>使用指南</h1><span>Folio.</span></div>
  <div class="guide-text">
-  <h2>从一句话开始</h2><p>在<a href="#/">模仿写作</a>先读原句，点斜体词组看用法。把句型用到新情境里，写完点「对照范例」。对照只标出词组、部分标点和长度线索，不判断语义，也不给考试分数。你可以调整表达，再存一版。在题目目录点选小专题，可以连续练同类题。选择「全部」并点击任意一道题即可恢复原顺序。</p>
+  <h2>从一句话开始</h2><p>在<a href="#/">模仿写作</a>先读原句，点斜体词组看用法。把句型用到新情境里，写完点「对照范例」。对照只标出词组、部分标点和长度线索，不判断语义，也不给考试分数。你可以调整表达，再存一版。原句和参考写法中的斜体表达都能收藏。题目目录支持按题号、中英文关键词和专题查找，也能勾选「只看未练」或随机抽题。上下题会沿用筛选条件。要恢复原顺序，请选「全部」、清空搜索并取消「只看未练」。</p>
   <h2>按题型练习</h2><p><a href="#/practice/sentence">句子重组</a>可以反复点选和撤回词块。程序按所给参考语序核对，遇到不同答案时也请看看语法说明。<a href="#/practice/email">邮件写作</a>要根据收件人选好语气，覆盖三个任务点。<a href="#/practice/discuss">学术讨论</a>要表达观点、给出细节，为课堂讨论补充新的内容。</p>
   <p>邮件与讨论可分别开启 7 分钟和 10 分钟倒计时。切换题目或刷新会重置时钟，计时结束不会锁住作答。所有练习均为原创，本站与 ETS 无隶属关系。题型参考 <a href="https://www.ets.org/toefl/test-takers/ibt/about/content/writing.html" target="_blank" rel="noreferrer">ETS 写作说明 ↗</a> 和 <a href="https://www.ets.org/pdfs/toefl/toefl-ibt-test-overview.pdf" target="_blank" rel="noreferrer">考试概览 ↗</a>。</p>
   <h2>把表达用起来</h2><p>在<a href="#/words">词汇积累</a>点书签收藏，或添加自己的表达。每轮从当前筛选结果选取至多 10 条，优先复习到期收藏。没记住的 10 分钟后再见，连续记住的按 1、3、7、14、30 天的间隔复习。</p>
   <h2>找回自己的文字</h2><p>作答只保存在当前浏览器。到<a href="#/history">学习记录</a>回看旧稿，或<a href="#/history/data">导出并合并备份</a>。请避开无痕模式。共用电脑时，其他使用同一浏览器的人也可能看到这些内容。</p>
  </div>
  <h2>练习里的画</h2><p>选自美国国家美术馆与维基共享资源的公版图像。将鼠标移到画上可以看原色。点开一幅画，看看它和练习的联系。在手机上可点「查看原色」。</p>
- <div class="gallery">${Object.keys(gallery).map(k=>`<button data-do="art:${k}"><img src="./assets/art/${k}.webp" alt="" loading="lazy"><span>${gallery[k][0]}</span></button>`).join('')}</div>
+ ${artGrid(lessons.slice(0,5))}
+ <a href="#/art" class="link actions">浏览全部 ${lessons.length} 幅画 ${icon('right',17)}</a>
  </section>`
 }
 function menu(open){
@@ -649,15 +766,16 @@ function menu(open){
 
 function render(){
  if(modal.open)modal.close()
+ modal.replaceChildren()
  clearInterval(clockId)
  current=null
- let [page,a,b]=location.hash.replace(/^#\/?/,'').split('/')
- if(!['practice','words','history','guide'].includes(page))page='imitate'
+ let [page,a,b]=location.hash.split('?')[0].replace(/^#\/?/,'').split('/')
+ if(!['practice','words','history','guide','art'].includes(page))page='imitate'
 
  const nav=[['imitate','模仿写作'],['practice','专题训练'],['words','词汇积累'],['history','学习记录']]
  $('#nav').innerHTML=nav.map(([to,label])=>`<a href="#/${to}" ${page===to?'aria-current="page"':''}>${to==='history'?icon('clock',17):''}${label}</a>`).join('')
  menu(false)
- document.title=(nav.find(([to])=>page===to)?.[1]||'使用指南')+' · Folio 新托福写作'
+ document.title=(nav.find(([to])=>page===to)?.[1]||(page==='art'?'画作索引':'使用指南'))+' · Folio 新托福写作'
  if(page==='imitate'){
    current=lessons.find(q=>q.id===a)||byId[data.last]||lessons[0]
    if(data.last!==current.id){data.last=current.id;persist()}
@@ -667,9 +785,13 @@ function render(){
    if(current){
      if(a==='sentence'){root.innerHTML=sentence(current);drawBlocks()}
      else {root.innerHTML=fullWriting(current);resetTimer()}
-   }else root.innerHTML=practice(a)
+   }else {
+     root.innerHTML=practice(a)
+     if($('#practice-tabs'))initBank(collections[a])
+   }
  }else if(page==='words')showWords()
  else if(page==='history')root.innerHTML=historyView(['draft','retry','data'].includes(a)?a:'all')
+ else if(page==='art')root.innerHTML=artIndex()
  else root.innerHTML=guide()
  root.focus({preventScroll:true})
  window.scrollTo({top:0,left:0,behavior:'instant'})
@@ -687,17 +809,8 @@ function loadAttempt(index,replace=false){
  if(current===q){render();$('#draft').focus()}
  else location.hash=routeFor(q)
 }
-function filterButtons(selector,attr,choice){
+function filterButtons(selector,choice){
  $$(selector+' .tab').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.do.split(':')[1]===choice)))
- if(attr){
-   const nodes=$$(attr)
-   const count=nodes.filter(el=>el.dataset.category===choice).length
-   for(const el of nodes){
-     el.hidden=choice!=='全部'&&el.dataset.category!==choice
-     const base=el.hash.replace(/\/topic$/,'')
-     el.setAttribute('href',base+(count>1&&!el.hidden?'/topic':''))
-   }
- }
 }
 document.addEventListener('click',e=>{
  const link=e.target.closest('a')
@@ -716,12 +829,14 @@ document.addEventListener('click',e=>{
  switch(action){
   case 'close': modal.close();break
   case 'art': artDetail(arg);break
+  case 'clearArt':$('#art-query').value='';filterArt();break
   case 'toggleArt': btn.textContent=$('#original').classList.toggle('color')?'切回黑白':'查看原色';break
   case 'word': wordDetail(arg);break
   case 'save': toggleSave(arg);break
   case 'catalog':openCatalog(current);break
-  case 'catalogFilter':filterButtons('#cat-filters','.directory-item',arg);break
-  case 'practiceFilter':filterButtons('#practice-tabs','.topic-row',arg);break
+  case 'catalogFilter':case 'practiceFilter':updateBank(arg);break
+  case 'bankReset':updateBank('全部',true);break
+  case 'random':chooseRandom();break
   case 'hint':{
    const hint=$('#hint')
    hint.hidden=!hint.hidden
@@ -736,8 +851,8 @@ document.addEventListener('click',e=>{
   case 'check':checkBlocks();break
   case 'timer':toggleTimer();break
   case 'resetTimer':resetTimer();break
-  case 'scope':wordFilter.scope=arg;filterButtons('#scopes','',arg);refreshWords();break
-  case 'wordFilter':wordFilter.category=arg;filterButtons('.categories','',arg);refreshWords();break
+  case 'scope':wordFilter.scope=arg;filterButtons('#scopes',arg);refreshWords();break
+  case 'wordFilter':wordFilter.category=arg;filterButtons('.categories',arg);refreshWords();break
   case 'resetWords':Object.assign(wordFilter,{term:'',category:'全部',scope:'全部表达'});showWords();break
   case 'newWord':wordForm();break
   case 'editWord':wordForm(arg);break
@@ -756,6 +871,8 @@ document.addEventListener('click',e=>{
 })
 document.addEventListener('input',e=>{
  if(e.target.id==='draft')draftChanged()
+ if(['bank-fresh','bank-query'].includes(e.target.id))updateBank()
+ if(e.target.id==='art-query')filterArt()
  if(e.target.id==='search'){wordFilter.term=e.target.value;refreshWords()}
 })
 document.addEventListener('submit',e=>{
