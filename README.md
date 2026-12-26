@@ -2,7 +2,7 @@
 
 [开始仿写](https://jho60375-collab.github.io/toefl-writing/) · [专题训练](https://jho60375-collab.github.io/toefl-writing/#/practice) · [词汇积累](https://jho60375-collab.github.io/toefl-writing/#/words)
 
-打开网页就能练习。可以先读一个例句，换到新场景里写一句，再对照参考写法。每个专题配有画作，点开可以看选画解读、原色和馆藏出处。
+打开网页就能练习。可以先读一个例句，换到新场景里写一句，再对照参考写法。每个专题配有画作。将鼠标移到黑白画上，画面会恢复原色，移开后回到黑白。在手机上也可以点开画作查看原色、解读和出处。
 
 ![Folio 仿写界面](.github/preview.png)
 

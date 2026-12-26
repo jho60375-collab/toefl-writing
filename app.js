@@ -359,7 +359,7 @@ function fullWriting(q){
    <p class="hint" id="hint" hidden>${q.tip}</p>
   </article>
   <article class="writing">
-    <div class="row"><h2>我的作答</h2><div class="flex">${button('timer','','link','id="timer" aria-label="开始或暂停计时"')}${iconBtn('resetTimer','reset','重置计时','id="reset-timer" hidden')}</div></div>
+    <div class="row"><h2>我的作答</h2><div class="flex">${button('timer','','link','id="timer"')}${iconBtn('resetTimer','reset','重置计时','id="reset-timer" hidden')}</div></div>
     ${q.type==='email'?`<div class="envelope"><p>To &nbsp; ${h(q.to)}</p><p>Subject &nbsp; ${h(q.subject)}</p></div>`:''}
     ${editor(q)}
   </article>
@@ -636,7 +636,7 @@ function guide(){
   <h2>把表达用起来</h2><p>在<a href="#/words">词汇积累</a>点书签收藏，或添加自己的表达。每轮从当前筛选结果选取至多 10 条，优先复习到期收藏。没记住的 10 分钟后再见，连续记住的按 1、3、7、14、30 天的间隔复习。</p>
   <h2>找回自己的文字</h2><p>作答只保存在当前浏览器。到<a href="#/history">学习记录</a>回看旧稿，或<a href="#/history/data">导出并合并备份</a>。请避开无痕模式。共用电脑时，其他使用同一浏览器的人也可能看到这些内容。</p>
  </div>
- <h2>练习里的画</h2><p>选自美国国家美术馆与维基共享资源的公版图像。点开一幅画，看看它和练习的联系。</p>
+ <h2>练习里的画</h2><p>选自美国国家美术馆与维基共享资源的公版图像。将鼠标移到画上可以看原色。点开一幅画，看看它和练习的联系。在手机上可点「查看原色」。</p>
  <div class="gallery">${Object.keys(gallery).map(k=>`<button data-do="art:${k}"><img src="./assets/art/${k}.webp" alt="" loading="lazy"><span>${gallery[k][0]}</span></button>`).join('')}</div>
  </section>`
 }
